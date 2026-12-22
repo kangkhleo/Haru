@@ -227,10 +227,6 @@ function renderList() {
       <button type="button" class="ic del" aria-label="${esc(t.del)}">×</button></li>`;
   }).join('');
   $('empty').hidden = !loaded || items.length > 0;
-  // A short list never scrolls: keep room for up to 2 tasks; Coming up gives way first
-  const box = $('list-box');
-  box.style.minHeight = '0px';   // measure the list itself, not the old room
-  box.style.minHeight = Math.min(box.scrollHeight, 170) + 'px';
   if (focused && focused.startsWith('ck-')) $(focused)?.focus();
 }
 
