@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Haru</title>
+<meta name="description" content="Haru: my daily to-do list.">
+<meta name="theme-color" content="#1d2bd8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#14110f;--blue:#1d2bd8;--band:#1d2bd8;--grey:#646977;--line:#e3e5eb;--soft:#f2f3f8}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0e18;--ink:#e9eaf2;--blue:#7b86ff;--band:#171b63;--grey:#9ba1b6;--line:#262a3d;--soft:#151829}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+header{background:var(--band);color:#fff;padding:40px 0 30px;padding-top:max(40px,env(safe-area-inset-top))}
+h1{font:500 clamp(34px,7vw,52px)/1.05 Spectral,Georgia,serif;margin:0 0 10px}
+#sum{margin:0;font-size:17px;opacity:.9}
+#signin{padding-top:32px;padding-bottom:48px}
+#signin p{font-size:17px;max-width:32em}
+#signin-msg{color:#c2410c}
+.days{display:flex;gap:8px;overflow-x:auto;padding-top:18px;padding-bottom:6px;scroll-snap-type:x proximity}
+.days button,.pick{flex:none;scroll-snap-align:start;min-width:64px;min-height:64px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:500 14px/1.2 Inter,sans-serif;cursor:pointer;padding:8px 10px;display:grid;place-items:center;gap:2px}
+.days button b{font-size:20px;font-weight:600}
+.days button i{font-style:normal;font-size:12px;color:var(--grey)}
+.days button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.days button[aria-pressed=true] i{color:#fff;opacity:.85}
+.pick{position:relative;color:var(--grey)}
+.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;font-size:16px}
+.pick.on{background:var(--blue);border-color:var(--blue);color:#fff}
+button:focus-visible,input:focus-visible,.pick:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+ul{list-style:none;margin:0;padding:0}
+#list li,#up li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+#list li:first-child{border-top:1px solid var(--line)}
+.ck{width:24px;height:24px;accent-color:var(--blue);flex:none;margin:10px;cursor:pointer}
+.txt{flex:1;font-size:17px;overflow-wrap:anywhere;cursor:pointer;padding:6px 0}
+li.done .txt{text-decoration:line-through;color:var(--grey)}
+.tag{flex:none;font-size:13px;color:var(--grey);background:var(--soft);border-radius:99px;padding:2px 10px}
+.tag.late{color:#fff;background:#c2410c}
+.ic{flex:none;width:44px;height:44px;border:0;background:none;color:var(--grey);font-size:20px;border-radius:10px;cursor:pointer}
+.ic:hover{background:var(--soft);color:var(--ink)}
+.edit{flex:1;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--blue);border-radius:8px;background:var(--bg);color:var(--ink)}
+#empty{color:var(--grey);margin:18px 0}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:22px 0 8px;padding:14px;background:var(--soft);border-radius:14px}
+#new-text{flex:1 1 240px;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.seg label{position:relative;display:flex;align-items:center;min-height:46px;padding:0 14px;font-size:15px;cursor:pointer;white-space:nowrap}
+.seg label+label{border-left:1px solid var(--line)}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(input:checked){background:var(--blue);color:#fff}
+.seg label:has(input:focus-visible){outline:3px solid var(--blue);outline-offset:-3px}
+.go{height:46px;padding:0 22px;border:0;border-radius:10px;background:var(--blue);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer}
+form :disabled{opacity:.5;cursor:not-allowed}
+h2{font:500 26px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
+#up .when{flex:none;width:7.5em;font-weight:600;color:var(--blue);font-size:15px}
+#up .txt{cursor:default}
+#upnone{color:var(--grey)}
+#status{color:var(--grey);font-size:14px;margin:28px 0 8px}
+#tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:48px}
+#tools button{min-height:44px;padding:0 16px;border:1px solid var(--blue);background:none;color:var(--blue);border-radius:10px;font:500 15px Inter,sans-serif;cursor:pointer}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 24px #0003;max-width:calc(100% - 32px)}
+#toast button{min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--blue);color:#fff;font:600 15px Inter,sans-serif;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1 id="title">Haru</h1>
+    <p id="sum">Loading…</p>
+  </div>
+</header>
+
+<section id="signin" class="wrap" hidden>
+  <p>Your daily list, the same on your phone and your PC. Sign in to open it.</p>
+  <button id="google" class="go" type="button">Sign in with Google</button>
+  <p id="signin-msg" role="alert"></p>
+</section>
+
+<div id="app" class="wrap" hidden>
+  <nav class="days" id="days" aria-label="Choose a day"></nav>
+  <main>
+    <ul id="list"></ul>
+    <p id="empty" hidden>Nothing planned for this day yet.</p>
+    <form id="add" autocomplete="off">
+      <input id="new-text" type="text" placeholder="Add something to do…" aria-label="New task" maxlength="300">
+      <div class="seg" role="radiogroup" aria-label="How often">
+        <label><input type="radio" name="when" id="when-every" checked><span id="every-l">Every week</span></label>
+        <label><input type="radio" name="when" id="when-once"><span id="once-l">Only this day</span></label>
+      </div>
+      <button class="go" type="submit">Add</button>
+    </form>
+    <h2>Coming up</h2>
+    <ul id="up"></ul>
+    <p id="upnone" hidden>No one-off dates after this week.</p>
+    <p id="status"></p>
+    <div id="tools">
+      <button id="install" type="button" hidden>Install Haru</button>
+      <button id="signout" type="button">Sign out</button>
+    </div>
+  </main>
+</div>
+
+<div id="toast" role="status" hidden><span id="toast-t"></span><button id="undo" type="button">Undo</button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
