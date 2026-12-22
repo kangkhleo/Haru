@@ -157,7 +157,7 @@ let col = null, unsub = null;
 let editing = null;
 let statusKey = '';
 
-const status = key => { statusKey = key; $('status').textContent = key ? t[key] : ''; };
+const status = key => { statusKey = key; $('status').textContent = key ? t[key] : ''; $('status').classList.toggle('ok', key === 'synced'); };
 const failed = () => status('failed');
 
 // ---------- what shows on a day ----------
@@ -227,6 +227,10 @@ function renderList() {
       <button type="button" class="ic del" aria-label="${esc(t.del)}">×</button></li>`;
   }).join('');
   $('empty').hidden = !loaded || items.length > 0;
+  // A short list never scrolls: keep room for up to 2 tasks; Coming up gives way first
+  const box = $('list-box');
+  box.style.minHeight = '0px';   // measure the list itself, not the old room
+  box.style.minHeight = Math.min(box.scrollHeight, 170) + 'px';
   if (focused && focused.startsWith('ck-')) $(focused)?.focus();
 }
 

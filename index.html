@@ -31,17 +31,17 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-
 [hidden]{display:none!important}
 .wrap{max-width:1100px;margin:0 auto;padding:0 20px;width:100%}
 /* one screen, no page scroll: only the task list and Coming up scroll inside, when they get long */
-body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow-y:auto}
 header,.stripe{flex:none}
 #app{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .col{display:flex;flex-direction:column;min-height:0}
 .week,.weekbar,form,h2,.foot{flex:none}
 main{flex:1;min-height:0;display:flex;flex-direction:column}
 .scroll{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-#list-box{min-height:72px}
+#list-box{min-height:72px}   /* app.js raises this to fit the first few tasks */
 #up-box{flex-shrink:4;min-height:44px}
-.foot{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;margin-bottom:max(28px,env(safe-area-inset-bottom));padding-top:20px;border-top:1px solid var(--line)}
-header{background:var(--blue);color:var(--on-band);padding:26px 0 18px;padding-top:max(26px,env(safe-area-inset-top))}
+.foot{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;margin-bottom:max(clamp(14px,3vh,28px),env(safe-area-inset-bottom));padding-top:clamp(12px,2vh,20px);border-top:1px solid var(--line)}
+header{background:var(--blue);color:var(--on-band);padding:clamp(16px,3vh,26px) 0 clamp(12px,2.2vh,18px);padding-top:max(clamp(16px,3vh,26px),env(safe-area-inset-top))}
 .stripe{display:flex;height:6px}.stripe i{flex:1}
 .stripe i:nth-child(1){background:var(--red)}.stripe i:nth-child(2){background:var(--yellow)}
 h1{font:500 clamp(32px,6vw,46px)/1.15 Spectral,'Noto Serif KR',Georgia,serif;margin:0 0 6px}
@@ -70,20 +70,20 @@ h2,h3{font-family:Spectral,'Noto Serif KR',Georgia,serif!important}
 @media(min-width:1000px){#app{grid-template-columns:minmax(0,760px) 260px;justify-content:start}}
 
 /* week strip */
-.week{display:flex;align-items:stretch;gap:6px;padding-top:28px}
+.week{display:flex;align-items:stretch;gap:6px;padding-top:clamp(14px,3vh,28px)}
 .nav{flex:none;width:36px;border:0;background:none;color:var(--grey);font-size:26px;border-radius:10px;cursor:pointer}
 .nav:hover{background:var(--soft);color:var(--ink)}
 .days{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .days button{min-height:68px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;font:500 13px/1.2 Inter,sans-serif;cursor:pointer;padding:8px 2px;display:grid;place-items:center;gap:2px}
 .days button b{font-size:20px;font-weight:600}
 .days button i{font-style:normal;font-size:12px;color:var(--grey);min-height:15px;white-space:nowrap}
-@media(max-width:600px){.days button .w{display:none}}
+@media(max-width:600px){.days button .w{display:none}#status.ok{display:none}}
 .days button.today{border:2px solid var(--red);color:var(--red)}
 .days button.today b{color:var(--red)}
 .days button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
 .days button[aria-pressed=true] b,.days button[aria-pressed=true] i{color:#fff}
 .days button.today[aria-pressed=true]{background:var(--red);border-color:var(--red)}
-.weekbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 16px 42px;font-size:14px;color:var(--grey)}
+.weekbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 clamp(10px,2vh,16px) 42px;font-size:14px;color:var(--grey)}
 .weekbar > button,.pickbtn{min-height:36px;padding:0 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;font:500 14px Inter,sans-serif;cursor:pointer}
 .pickbtn[aria-expanded=true]{border-color:var(--blue);color:var(--blue)}
 #go-today{border-color:var(--red);color:var(--red)}
@@ -124,7 +124,7 @@ li.done .txt{text-decoration:line-through;color:var(--grey)}
 #empty{color:var(--grey);margin:18px 0}
 
 /* add form */
-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:24px 0 8px;padding:14px;background:var(--soft);border-radius:14px}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 16px;padding:14px;background:var(--soft);border-radius:14px}
 #new-text{flex:1 1 240px;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .seg label{position:relative;display:flex;align-items:center;min-height:46px;padding:0 14px;font-size:15px;cursor:pointer;white-space:nowrap}
@@ -135,12 +135,12 @@ form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:24px 0 8px;p
 .go{height:46px;padding:0 22px;border:0;border-radius:10px;background:var(--blue);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer}
 form :disabled{opacity:.5;cursor:not-allowed}
 
-h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
+h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:clamp(16px,3.5vh,40px) 0 8px}
 #up .when{flex:none;width:7.5em;font-weight:600;color:var(--blue);font-size:15px}
 #up .txt{cursor:default}
 #upnone{color:var(--grey)}
 #status{color:var(--grey);font-size:14px;margin:0}
-#upnone{margin:6px 0 24px}
+#upnone{margin:4px 0 0}
 #tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 #tools > button{min-height:44px;padding:0 16px;border:1px solid var(--blue);background:none;color:var(--blue);border-radius:10px;font:500 15px Inter,sans-serif;cursor:pointer}
 .wsset{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--grey)}
@@ -217,10 +217,6 @@ h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
     </div>
   </div>
   <main>
-    <div class="scroll" id="list-box">
-      <ul id="list"></ul>
-      <p id="empty" hidden data-i18n="empty">Nothing planned for this day yet.</p>
-    </div>
     <form id="add" autocomplete="off">
       <input id="new-text" type="text" placeholder="New task…" aria-label="New task" data-i18n-aria="newTask" maxlength="300">
       <div class="seg" role="radiogroup" aria-label="How often" data-i18n-aria="howOften">
@@ -229,6 +225,10 @@ h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
       </div>
       <button class="go" type="submit" data-i18n="add">Add</button>
     </form>
+    <div class="scroll" id="list-box">
+      <ul id="list"></ul>
+      <p id="empty" hidden data-i18n="empty">Nothing planned for this day yet.</p>
+    </div>
     <h2 data-i18n="coming">Coming up</h2>
     <div class="scroll" id="up-box">
       <ul id="up"></ul>
