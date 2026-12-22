@@ -37,14 +37,14 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- languages: English, Spanish (Argentina), Korean ----------
 const usFlag = (() => {
-  let s = '<svg viewBox="0 0 38 20" aria-hidden="true"><rect width="38" height="20" fill="#fff"/>';
+  let s = '<svg viewBox="0 0 38 20" preserveAspectRatio="xMinYMid slice" aria-hidden="true"><rect width="38" height="20" fill="#fff"/>';
   for (let i = 0; i < 13; i += 2) s += `<rect y="${(i * 20 / 13).toFixed(2)}" width="38" height="${(20 / 13).toFixed(2)}" fill="#B22234"/>`;
   s += '<rect width="15.2" height="10.77" fill="#3C3B6E"/>';
   for (let r = 0; r < 9; r++) for (let c = 0; c < (r % 2 ? 5 : 6); c++)
     s += `<circle cx="${(1.267 * (1 + 2 * c + (r % 2))).toFixed(2)}" cy="${(1.077 * (r + 1)).toFixed(2)}" r=".42" fill="#fff"/>`;
   return s + '</svg>';
 })();
-const arFlag = '<svg viewBox="0 0 28 18" aria-hidden="true"><rect width="28" height="18" fill="#74ACDF"/><rect y="6" width="28" height="6" fill="#fff"/>'
+const arFlag = '<svg viewBox="0 0 28 18" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="28" height="18" fill="#74ACDF"/><rect y="6" width="28" height="6" fill="#fff"/>'
   + '<circle cx="14" cy="9" r="2.3" fill="none" stroke="#F6B40E" stroke-width=".9" stroke-dasharray=".75 .55"/><circle cx="14" cy="9" r="1.5" fill="#F6B40E"/></svg>';
 const krFlag = (() => {
   // 태극기: taeguk in the middle, 건 곤 감 리 in the corners
@@ -52,7 +52,7 @@ const krFlag = (() => {
     const x = 8 + k * 1.5;
     return solid ? `<rect x="${x}" y="-3" width="1" height="6"/>` : `<rect x="${x}" y="-3" width="1" height="2.7"/><rect x="${x}" y=".3" width="1" height="2.7"/>`;
   }).join('') + '</g>';
-  return '<svg viewBox="0 0 36 24" aria-hidden="true"><rect width="36" height="24" fill="#fff"/>'
+  return '<svg viewBox="0 0 36 24" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="36" height="24" fill="#fff"/>'
     + '<g transform="translate(18 12) rotate(33.69)"><circle r="6" fill="#0047A0"/><path d="M-6 0A6 6 0 0 1 6 0A3 3 0 0 0 0 0A3 3 0 0 1-6 0Z" fill="#CD2E3A"/></g>'
     + '<g fill="#000">' + tri(-146.31, [1, 1, 1]) + tri(-33.69, [0, 1, 0]) + tri(146.31, [1, 0, 1]) + tri(33.69, [0, 0, 0]) + '</g></svg>';
 })();
@@ -63,7 +63,7 @@ const L = {
     wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     signinText: 'Your daily list, the same on your phone and your PC. Sign in to open it.',
     google: 'Sign in with Google', tagline: 'My day, one list.',
-    back: 'Back to today', pick: 'Pick a date', ph: 'New task…', add: 'Add',
+    back: 'Back to today', cal: 'Calendar', prevMonth: 'Previous month', nextMonth: 'Next month', todayBtn: 'Today', ph: 'New task…', add: 'Add',
     coming: 'Coming up', upnone: 'No one-off dates after this week.', empty: 'Nothing planned for this day yet.',
     weekStarts: 'Week starts on', installHaru: 'Install Haru', signout: 'Sign out',
     getTitle: 'Get Haru on your phone', getText: 'Scan with your phone’s camera, sign in, then tap ⋮ → Install app.',
@@ -88,7 +88,7 @@ const L = {
     wd: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
     signinText: 'Tu lista del día, igual en el teléfono y en la PC. Inicia sesión para abrirla.',
     google: 'Iniciar sesión con Google', tagline: 'Mi día, una lista.',
-    back: 'Volver a hoy', pick: 'Elegir fecha', ph: 'Nueva tarea…', add: 'Agregar',
+    back: 'Volver a hoy', cal: 'Calendario', prevMonth: 'Mes anterior', nextMonth: 'Mes siguiente', todayBtn: 'Hoy', ph: 'Nueva tarea…', add: 'Agregar',
     coming: 'Próximamente', upnone: 'No hay fechas sueltas después de esta semana.', empty: 'Todavía no hay nada para este día.',
     weekStarts: 'La semana empieza el', installHaru: 'Instalar Haru', signout: 'Cerrar sesión',
     getTitle: 'Haru en tu teléfono', getText: 'Escanear con la cámara del teléfono, iniciar sesión y tocar ⋮ → Instalar app.',
@@ -114,7 +114,7 @@ const L = {
     wdPlain: ['일', '월', '화', '수', '목', '금', '토'],                       // 매주 화, tags, Coming up
     signinText: '휴대폰과 PC에서 똑같이 보이는 나의 하루 목록. 로그인해서 열어 보세요.',
     google: 'Google로 로그인', tagline: '나의 하루, 하나의 목록.',
-    back: '오늘로 돌아가기', pick: '날짜 선택', ph: '할 일 추가…', add: '추가',
+    back: '오늘로 돌아가기', cal: '달력', prevMonth: '이전 달', nextMonth: '다음 달', todayBtn: '오늘', ph: '할 일 추가…', add: '추가',
     coming: '다가오는 일정', upnone: '이번 주 이후에는 일정이 없어요.', empty: '이 날은 아직 계획이 없어요.',
     weekStarts: '한 주의 시작', installHaru: 'Haru 설치', signout: '로그아웃',
     getTitle: '휴대폰에서 Haru 쓰기', getText: '휴대폰 카메라로 스캔하고 로그인한 뒤 ⋮ → 앱 설치를 누르세요.',
@@ -196,7 +196,6 @@ function renderDays() {
   const end = addDays(start, 6);
   $('range').textContent = shortDate(start) + ' – ' + shortDate(end);
   $('go-today').hidden = today >= start && today <= end;
-  $('pick').value = sel;
   $('ws-sun').checked = weekStartDay === 0;
   $('ws-mon').checked = weekStartDay === 1;
 }
@@ -287,6 +286,47 @@ $('lang-menu').addEventListener('click', e => {
 document.addEventListener('click', e => { if (!e.target.closest('.langbox')) openMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lang-menu').hidden) { openMenu(false); $('lang').focus(); } });
 
+// ---------- Haru's own calendar (the browser's date picker ignores the app's language) ----------
+let calMonth = null;   // 'YYYY-MM-01' of the month on show
+function renderCal() {
+  const first = parse(calMonth);
+  $('cal-title').textContent = cap(first.toLocaleDateString(t.loc, { year: 'numeric', month: 'long' }));
+  let html = '';
+  for (let i = 0; i < 7; i++) html += `<span class="wh" aria-hidden="true">${esc(plain((weekStartDay + i) % 7))}</span>`;
+  const start = weekStart(calMonth);
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(start, i);
+    const cls = [d.slice(0, 7) !== calMonth.slice(0, 7) && 'out', d === today && 'today', d === sel && 'sel', loaded && forDay(d).length && 'has'].filter(Boolean).join(' ');
+    html += `<button type="button" data-d="${d}" class="${cls}" aria-label="${esc(longDate(d))}"${d === sel ? ' aria-current="date"' : ''}>${parse(d).getDate()}</button>`;
+  }
+  $('cal-grid').innerHTML = html;
+}
+function openCal(on) {
+  const c = $('cal');
+  if (on) {
+    calMonth = sel.slice(0, 8) + '01';
+    renderCal();
+    c.hidden = false;
+    c.style.left = '0px';
+    const over = c.getBoundingClientRect().right - (innerWidth - 12);   // keep it on screen on small phones
+    if (over > 0) c.style.left = -over + 'px';
+    $('cal-grid').querySelector('.sel')?.focus();
+  } else c.hidden = true;
+  $('cal-btn').setAttribute('aria-expanded', String(on));
+}
+const moveMonth = n => { const d = parse(calMonth); d.setMonth(d.getMonth() + n); calMonth = ymd(d).slice(0, 8) + '01'; renderCal(); };
+$('cal-btn').addEventListener('click', () => openCal($('cal').hidden));
+$('cal-prev').addEventListener('click', () => moveMonth(-1));
+$('cal-next').addEventListener('click', () => moveMonth(1));
+$('cal-grid').addEventListener('click', e => {
+  const b = e.target.closest('button[data-d]');
+  if (!b) return;
+  sel = b.dataset.d; openCal(false); render(); $('cal-btn').focus();
+});
+$('cal-today').addEventListener('click', () => { sel = today; openCal(false); render(); $('cal-btn').focus(); });
+document.addEventListener('click', e => { if (!$('cal').hidden && !e.target.closest('.calbox')) openCal(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cal').hidden) { openCal(false); $('cal-btn').focus(); } });
+
 // ---------- actions ----------
 const ref = id => doc(col, id);
 
@@ -353,7 +393,7 @@ $('days').addEventListener('click', e => {
   if (!b) return;
   sel = b.dataset.d; render();
 });
-$('pick').addEventListener('change', e => { if (e.target.value) { sel = e.target.value; render(); } });
+
 $('prev').addEventListener('click', () => { sel = addDays(sel, -7); render(); });
 $('next').addEventListener('click', () => { sel = addDays(sel, 7); render(); });
 $('go-today').addEventListener('click', () => { sel = today; render(); });
