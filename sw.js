@@ -1,6 +1,6 @@
 // Haru offline helper: keeps the app's files on the device so it opens without internet.
 // Change the version when the app's files change, so devices pick up the new ones.
-const CACHE = 'haru-v1';
+const CACHE = 'haru-v2';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
