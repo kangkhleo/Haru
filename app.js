@@ -63,16 +63,28 @@ function forDay(d) {
 const isDone = (t, d, late) => (t.done || []).includes(late ? t.date : d);
 
 // ---------- drawing ----------
+// The week always runs in the same order: Sun→Sat or Mon→Sun (saved on this device)
+let weekStartDay = 0;
+try { weekStartDay = localStorage.getItem('haru-weekstart') === '1' ? 1 : 0; } catch {}
+const weekStart = d => addDays(d, -((wd(d) - weekStartDay + 7) % 7));
+
 function renderDays() {
+  const start = weekStart(sel);
   let html = '';
   for (let i = 0; i < 7; i++) {
-    const d = addDays(today, i);
+    const d = addDays(start, i);
     const n = forDay(d).length;
-    html += `<button type="button" data-d="${d}" aria-pressed="${d === sel}"><span>${i === 0 ? 'Today' : fmt(d, { weekday: 'short' })}</span><b>${parse(d).getDate()}</b><i>${n ? n + (n > 1 ? ' tasks' : ' task') : '–'}</i></button>`;
+    const isToday = d === today;
+    const label = fmt(d, { weekday: 'long', month: 'long', day: 'numeric' }) + (isToday ? ', today' : '') + ', ' + (n ? n + (n > 1 ? ' tasks' : ' task') : 'nothing planned');
+    html += `<button type="button" data-d="${d}" class="${isToday ? 'today' : ''}" aria-pressed="${d === sel}" aria-label="${esc(label)}"><span>${fmt(d, { weekday: 'short' })}</span><b>${parse(d).getDate()}</b><i>${n ? n + `<span class="w"> task${n > 1 ? 's' : ''}</span>` : ''}</i></button>`;
   }
-  const inStrip = sel >= today && sel <= addDays(today, 6);
-  html += `<label class="pick${inStrip ? '' : ' on'}"><span>${inStrip ? 'Other<br>date' : fmt(sel, { month: 'short', day: 'numeric' })}</span><input type="date" id="pick" aria-label="Pick another date" value="${sel}"></label>`;
   $('days').innerHTML = html;
+  const end = addDays(start, 6);
+  $('range').textContent = fmt(start, { month: 'short', day: 'numeric' }) + ' – ' + fmt(end, { month: 'short', day: 'numeric' });
+  $('go-today').hidden = today >= start && today <= end;
+  $('pick').value = sel;
+  $('ws-sun').checked = weekStartDay === 0;
+  $('ws-mon').checked = weekStartDay === 1;
 }
 
 function renderHead() {
@@ -106,7 +118,7 @@ function renderList() {
 }
 
 function renderUp() {
-  const after = addDays(today, 6);
+  const after = addDays(weekStart(today), 6);   // one-off dates after this week
   const ups = [...tasks].filter(([, t]) => t.date && t.date > after).sort((a, b) => a[1].date < b[1].date ? -1 : 1).slice(0, 30);
   $('up').innerHTML = ups.map(([id, t]) => `<li data-id="${esc(id)}"><span class="when">${esc(fmt(t.date, { weekday: 'short', month: 'short', day: 'numeric' }))}</span><span class="txt">${esc(t.text)}</span><button type="button" class="ic del" aria-label="Delete">×</button></li>`).join('');
   $('upnone').hidden = !loaded || ups.length > 0;
@@ -180,9 +192,17 @@ $('days').addEventListener('click', e => {
   if (!b) return;
   sel = b.dataset.d; render();
 });
-$('days').addEventListener('change', e => {
-  if (e.target.id === 'pick' && e.target.value) { sel = e.target.value; render(); }
-});
+$('pick').addEventListener('change', e => { if (e.target.value) { sel = e.target.value; render(); } });
+$('prev').addEventListener('click', () => { sel = addDays(sel, -7); render(); });
+$('next').addEventListener('click', () => { sel = addDays(sel, 7); render(); });
+$('go-today').addEventListener('click', () => { sel = today; render(); });
+for (const id of ['ws-sun', 'ws-mon']) {
+  $(id).addEventListener('change', e => {
+    weekStartDay = Number(e.target.value);
+    try { localStorage.setItem('haru-weekstart', String(weekStartDay)); } catch {}
+    render();
+  });
+}
 
 $('add').addEventListener('submit', e => {
   e.preventDefault();
@@ -264,12 +284,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) tick
 
 // ---------- install as an app + work offline ----------
 let installEvent = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; $('install').hidden = false; });
-$('install').addEventListener('click', async () => {
+const installButtons = [...document.querySelectorAll('.install')];
+const showInstall = on => installButtons.forEach(b => { b.hidden = !on; });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; showInstall(true); });
+installButtons.forEach(b => b.addEventListener('click', async () => {
   if (!installEvent) return;
   installEvent.prompt();
   await installEvent.userChoice;
-  installEvent = null; $('install').hidden = true;
-});
-addEventListener('appinstalled', () => { $('install').hidden = true; });
+  installEvent = null; showInstall(false);
+}));
+addEventListener('appinstalled', () => showInstall(false));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
