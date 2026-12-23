@@ -121,7 +121,8 @@ button.tag.daily:hover{background:#f6d77f}
 button.tag.ended{color:var(--grey);background:var(--soft)}
 button.tag.ended:hover{color:var(--ink)}
 /* narrow phones: three How-often buttons and longer tags still fit */
-@media(max-width:420px){#add .seg label{padding:0 10px;font-size:14px}.tag,button.tag{font-size:12px;padding:2px 8px}#list li{gap:8px}}
+@media(max-width:420px){#add .seg label{padding:0 10px;font-size:14px}.tag,button.tag{font-size:12px;padding:2px 8px}#list li{gap:6px}
+  #list .ic{width:34px}.ck{margin:10px 6px}#list .grip{width:24px;margin-right:-6px}}
 .ic{flex:none;width:44px;height:44px;border:0;background:none;color:var(--grey);font-size:20px;border-radius:10px;cursor:pointer}
 .ic:hover{background:var(--soft);color:var(--ink)}
 .edit{flex:1;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--blue);border-radius:8px;background:var(--card);color:var(--ink)}
@@ -129,7 +130,7 @@ button.tag.ended:hover{color:var(--ink)}
 
 /* add form */
 form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 16px;padding:14px;background:var(--soft);border-radius:14px}
-#new-text{flex:1 1 240px;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+#new-text{flex:1 1 100%;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .seg label{position:relative;display:flex;align-items:center;min-height:46px;padding:0 14px;font-size:15px;cursor:pointer;white-space:nowrap}
 .seg label+label{border-left:1px solid var(--line)}
@@ -138,6 +139,16 @@ form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 16px;p
 .seg label:has(input:focus-visible){outline:3px solid var(--blue);outline-offset:-3px}
 .go{height:46px;padding:0 22px;border:0;border-radius:10px;background:var(--blue);color:#fff;font:600 16px Inter,sans-serif;cursor:pointer}
 form :disabled{opacity:.5;cursor:not-allowed}
+/* add bar: text on its own row, then How-often + a red Add right next to it */
+#add .go{background:var(--red)}
+#add .go:hover:not(:disabled){background:#a8222d}
+
+/* reorder grip */
+.grip{flex:none;display:grid;place-items:center;width:28px;height:44px;margin-right:-12px;padding:0;border:0;border-radius:8px;background:none;color:#a39d92;cursor:grab;touch-action:none}
+.grip svg{display:block}
+.grip:hover{color:var(--ink);background:var(--soft)}
+#list li.dragging{position:relative;z-index:2;background:var(--card);border-radius:10px;box-shadow:0 8px 24px #0000002e}
+body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 
 h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
 #up .when{flex:none;width:7.5em;font-weight:600;color:var(--blue);font-size:15px}
