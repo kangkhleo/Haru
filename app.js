@@ -77,7 +77,7 @@ const L = {
     daily: 'Daily', until: d => 'Until ' + d,
     stopDaily: 'Daily: tap to stop after this day', resumeDaily: 'Tap to repeat every day again',
     stopped: d => 'Won’t show after ' + d,
-    move: 'Move: drag up or down, or use the arrow keys',
+    finished: 'Finished',
     failed: 'Couldn’t save that change. Check your connection and try again.',
     deleted: t => 'Deleted “' + t + '”',
     synced: 'Synced: the same list on all your devices.',
@@ -106,7 +106,7 @@ const L = {
     daily: 'Diario', until: d => 'Hasta ' + d,
     stopDaily: 'Diario: tocar para terminar después de este día', resumeDaily: 'Tocar para repetir cada día otra vez',
     stopped: d => 'No aparece después del ' + d,
-    move: 'Mover: arrastrar arriba o abajo, o usar las flechas',
+    finished: 'Terminado',
     failed: 'No se pudo guardar el cambio. Revisar la conexión e intentar de nuevo.',
     deleted: t => 'Borrada: “' + t + '”',
     synced: 'Sincronizado: la misma lista en todos los dispositivos.',
@@ -136,7 +136,7 @@ const L = {
     daily: '매일', until: d => d + '까지',
     stopDaily: '매일: 누르면 이날까지만 보여요', resumeDaily: '누르면 다시 매일 반복해요',
     stopped: d => d + ' 이후로는 안 보여요',
-    move: '순서 바꾸기: 위아래로 끌거나 화살표 키를 누르세요',
+    finished: '완료',
     failed: '변경 사항을 저장하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
     deleted: t => '“' + t + '” 삭제됨',
     synced: '동기화됨: 모든 기기에서 같은 목록이에요.',
@@ -189,7 +189,6 @@ function forDay(d) {
   }
   return out.sort((a, b) => sortKey(a[1]) - sortKey(b[1]));
 }
-const GRIP = '<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></g></svg>';
 // Order in the list: the place the task was dragged to, else when it was added
 const sortKey = k => k.order ?? k.created ?? 0;
 const isDone = (k, d, late) => (k.done || []).includes(late ? k.date : d);
@@ -232,26 +231,26 @@ function renderHead() {
 }
 
 function renderList() {
-  if (editing || drag) return;
+  if (editing || drag || press) return;
   const focused = document.activeElement?.id;
   const items = forDay(sel);
   $('list').innerHTML = items.map(([id, k, late]) => {
     const done = isDone(k, sel, late);
+    // Every-day tag: "Finished" on its last day (tap = restart); before that it stays "Daily" (tap = end on that day)
     const tag = late ? `<span class="tag late">${esc(t.from(shortDate(k.date)))}</span>`
       : k.repeat === 'daily'
-        ? (k.until
-          ? `<button type="button" class="tag daily ended" aria-label="${esc(t.until(shortDate(k.until)) + '. ' + t.resumeDaily)}" title="${esc(t.resumeDaily)}">${esc(t.until(shortDate(k.until)))}</button>`
+        ? (k.until === sel
+          ? `<button type="button" class="tag daily ended" aria-label="${esc(t.finished + '. ' + t.resumeDaily)}" title="${esc(t.resumeDaily)}">${esc(t.finished)}</button>`
           : `<button type="button" class="tag daily" aria-label="${esc(t.stopDaily)}" title="${esc(t.stopDaily)}">${esc(t.daily)}</button>`)
       : k.date ? '' : `<span class="tag">${esc(t.every(plain(k.repeat)))}</span>`;
     return `<li data-id="${esc(id)}" data-late="${late ? 1 : ''}" class="${done ? 'done' : ''}">
-      <button type="button" class="grip" id="gr-${esc(id)}" aria-label="${esc(t.move)}" title="${esc(t.move)}">${GRIP}</button>
       <input type="checkbox" class="ck" id="ck-${esc(id)}" ${done ? 'checked' : ''} aria-label="${esc(t.done)}">
       <label class="txt" for="ck-${esc(id)}">${esc(k.text)}</label>${tag}
       <button type="button" class="ic ed" aria-label="${esc(t.edit)}">✎</button>
       <button type="button" class="ic del" aria-label="${esc(t.del)}">×</button></li>`;
   }).join('');
   $('empty').hidden = !loaded || items.length > 0;
-  if (focused && (focused.startsWith('ck-') || focused.startsWith('gr-'))) $(focused)?.focus();
+  if (focused && focused.startsWith('ck-')) $(focused)?.focus();
 }
 
 function renderUp() {
@@ -415,7 +414,7 @@ function startEdit(li) {
   inp.addEventListener('blur', () => finish(true));
 }
 
-// ---------- reorder: drag the ⠿ grip (mouse or finger), or arrow keys on it ----------
+// ---------- reorder: drag a task's row (mouse or finger), or Alt + arrow keys ----------
 // Each task keeps one number, `order`; a moved task gets the number halfway between its new neighbours,
 // so only that one task is saved and the order is the same on every day it shows.
 function saveOrder(li) {
@@ -432,16 +431,37 @@ function saveOrder(li) {
 }
 const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
 
-$('list').addEventListener('pointerdown', e => {
-  const g = e.target.closest('.grip');
-  if (!g || !col || e.button > 0) return;
-  e.preventDefault();
-  drag = { li: g.closest('li'), pid: e.pointerId, moved: false };
-  try { g.setPointerCapture(e.pointerId); } catch {}
-  drag.li.classList.add('dragging');
+// Grab a task anywhere on its row (not on the tick box, the tag or the ✎ × buttons).
+// Mouse: drag starts once it moves a few pixels, so a plain click still ticks the task.
+// Finger: press and hold ~0.35 s first; a quick swipe keeps scrolling the page as usual.
+let press = null;          // a press that may still turn into a drag
+let noClickUntil = 0;      // swallow the click a drop would otherwise fire (it would tick the task)
+const HOLD_MS = 350, SLOP = 8;
+
+function startDrag() {
+  const { li, pid } = press;
+  clearTimeout(press.timer);
+  press = null;
+  drag = { li, pid, moved: false };
+  try { li.setPointerCapture(pid); } catch {}
+  li.classList.add('dragging');
   document.body.classList.add('dragging');
+  navigator.vibrate?.(12);
+}
+const cancelPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
+
+$('list').addEventListener('pointerdown', e => {
+  if (!col || drag || e.button > 0 || !e.isPrimary) return;
+  const li = e.target.closest('li');
+  if (!li || e.target.closest('.ck, .ic, button.tag, .edit')) return;
+  press = { li, pid: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' };
+  if (press.touch) press.timer = setTimeout(startDrag, HOLD_MS);
 });
 $('list').addEventListener('pointermove', e => {
+  if (press && e.pointerId === press.pid) {
+    const far = Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.touch ? SLOP : 5);
+    if (far) { if (press.touch) cancelPress(); else startDrag(); }   // finger moved early = scrolling
+  }
   if (!drag || e.pointerId !== drag.pid) return;
   const li = drag.li, y = e.clientY;
   // swap places with a neighbour once the pointer passes its middle
@@ -451,21 +471,30 @@ $('list').addEventListener('pointermove', e => {
   if (y < 70) scrollBy(0, -14); else if (y > innerHeight - 70) scrollBy(0, 14);
 });
 const endDrag = e => {
+  if (press && e.pointerId === press.pid) cancelPress();
   if (!drag || e.pointerId !== drag.pid) return;
   const { li, moved } = drag;
   li.classList.remove('dragging');
   document.body.classList.remove('dragging');
   drag = null;
+  noClickUntil = Date.now() + 400;
   if (moved) saveOrder(li);
   render();
 };
 $('list').addEventListener('pointerup', endDrag);
 $('list').addEventListener('pointercancel', endDrag);
+// while dragging with a finger the page must not scroll; and a long press must not open the phone's menu
+$('list').addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+$('list').addEventListener('contextmenu', e => { if (drag || press) e.preventDefault(); });
+$('list').addEventListener('click', e => {
+  if (Date.now() < noClickUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+// Keyboard: Alt + ↑ / ↓ on a task's tick box moves it
 $('list').addEventListener('keydown', e => {
-  const g = e.target.closest('.grip');
-  if (!g || !col || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const ck = e.target.closest('.ck');
+  if (!ck || !col || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
-  const li = g.closest('li');
+  const li = ck.closest('li');
   const other = e.key === 'ArrowUp' ? li.previousElementSibling : li.nextElementSibling;
   if (!other) return;
   if (e.key === 'ArrowUp') other.before(li); else other.after(li);
@@ -473,7 +502,8 @@ $('list').addEventListener('keydown', e => {
   render();
 });
 
-// Every-day tag: tap to stop it after the day on screen (it stays on that day and earlier), tap again to restart
+// Every-day tag: tap "Daily" to finish it on the day on screen (it stays on that day and earlier, gone after);
+// tap "Finished" on its last day to restart it
 $('list').addEventListener('click', e => {
   const b = e.target.closest('.tag.daily');
   if (!b || !col) return;
@@ -486,7 +516,7 @@ $('list').addEventListener('click', e => {
     updateDoc(ref(id), { until }).catch(failed);
     $('list').querySelector(`li[data-id="${CSS.escape(id)}"] .tag.daily`)?.focus();
   };
-  if (before) { setUntil(null); return; }
+  if (before === sel) { setUntil(null); return; }
   setUntil(sel);
   toast(t.stopped(shortDate(sel)), () => setUntil(before));
 });
