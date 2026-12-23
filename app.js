@@ -74,6 +74,9 @@ const L = {
     count: n => n + `<span class="w"> task${n > 1 ? 's' : ''}</span>`,
     countAria: n => n ? n + (n > 1 ? ' tasks' : ' task') : 'nothing planned', todayAria: ', today',
     every: w => 'Every ' + w, only: d => 'Only ' + d, from: d => 'From ' + d,
+    daily: 'Daily', until: d => 'Until ' + d,
+    stopDaily: 'Daily: tap to stop after this day', resumeDaily: 'Tap to repeat every day again',
+    stopped: d => 'Won’t show after ' + d,
     failed: 'Couldn’t save that change. Check your connection and try again.',
     deleted: t => 'Deleted “' + t + '”',
     synced: 'Synced: the same list on all your devices.',
@@ -99,6 +102,9 @@ const L = {
     count: n => n + `<span class="w"> tarea${n > 1 ? 's' : ''}</span>`,
     countAria: n => n ? n + (n > 1 ? ' tareas' : ' tarea') : 'nada planeado', todayAria: ', hoy',
     every: w => 'Cada ' + w.toLowerCase(), only: d => 'Solo ' + d, from: d => 'Desde ' + d,
+    daily: 'Diario', until: d => 'Hasta ' + d,
+    stopDaily: 'Diario: tocar para terminar después de este día', resumeDaily: 'Tocar para repetir cada día otra vez',
+    stopped: d => 'No aparece después del ' + d,
     failed: 'No se pudo guardar el cambio. Revisar la conexión e intentar de nuevo.',
     deleted: t => 'Borrada: “' + t + '”',
     synced: 'Sincronizado: la misma lista en todos los dispositivos.',
@@ -125,6 +131,9 @@ const L = {
     count: n => n + '<span class="w">개</span>',
     countAria: n => n ? '할 일 ' + n + '개' : '계획 없음', todayAria: ', 오늘',
     every: w => '매주 ' + w, only: d => d + '만', from: d => d + '부터',
+    daily: '매일', until: d => d + '까지',
+    stopDaily: '매일: 누르면 이날까지만 보여요', resumeDaily: '누르면 다시 매일 반복해요',
+    stopped: d => d + ' 이후로는 안 보여요',
     failed: '변경 사항을 저장하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
     deleted: t => '“' + t + '” 삭제됨',
     synced: '동기화됨: 모든 기기에서 같은 목록이에요.',
@@ -165,6 +174,8 @@ function forDay(d) {
   const out = [];
   for (const [id, k] of tasks) {
     if (k.date === d || (!k.date && k.repeat === wd(d))) out.push([id, k]);
+    // Every day: from its start day until the day it was stopped (open-ended until then)
+    else if (k.repeat === 'daily' && d >= k.start && (!k.until || d <= k.until)) out.push([id, k]);
   }
   if (d === today) {
     // One-time tasks not done yet roll over to today, however old (ticked today: stay, shown done)
@@ -210,6 +221,7 @@ function renderHead() {
     : prefix + t.sum(items.length - done, done);
   $('every-l').textContent = t.every(plain(wd(sel)));
   $('once-l').textContent = t.only(shortDate(sel));
+  $('daily-l').textContent = t.daily;
 }
 
 function renderList() {
@@ -219,6 +231,10 @@ function renderList() {
   $('list').innerHTML = items.map(([id, k, late]) => {
     const done = isDone(k, sel, late);
     const tag = late ? `<span class="tag late">${esc(t.from(shortDate(k.date)))}</span>`
+      : k.repeat === 'daily'
+        ? (k.until
+          ? `<button type="button" class="tag daily ended" aria-label="${esc(t.until(shortDate(k.until)) + '. ' + t.resumeDaily)}" title="${esc(t.resumeDaily)}">${esc(t.until(shortDate(k.until)))}</button>`
+          : `<button type="button" class="tag daily" aria-label="${esc(t.stopDaily)}" title="${esc(t.stopDaily)}">${esc(t.daily)}</button>`)
       : k.date ? '' : `<span class="tag">${esc(t.every(plain(k.repeat)))}</span>`;
     return `<li data-id="${esc(id)}" data-late="${late ? 1 : ''}" class="${done ? 'done' : ''}">
       <input type="checkbox" class="ck" id="ck-${esc(id)}" ${done ? 'checked' : ''} aria-label="${esc(t.done)}">
@@ -380,6 +396,24 @@ function startEdit(li) {
   inp.addEventListener('blur', () => finish(true));
 }
 
+// Every-day tag: tap to stop it after the day on screen (it stays on that day and earlier), tap again to restart
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('.tag.daily');
+  if (!b || !col) return;
+  const id = b.closest('li').dataset.id, k = tasks.get(id);
+  if (!k) return;
+  const before = k.until || null;
+  const setUntil = until => {
+    tasks.set(id, { ...tasks.get(id), until });
+    render();
+    updateDoc(ref(id), { until }).catch(failed);
+    $('list').querySelector(`li[data-id="${CSS.escape(id)}"] .tag.daily`)?.focus();
+  };
+  if (before) { setUntil(null); return; }
+  setUntil(sel);
+  toast(t.stopped(shortDate(sel)), () => setUntil(before));
+});
+
 document.addEventListener('click', e => {
   const b = e.target.closest('.ic');
   if (!b) return;
@@ -411,7 +445,9 @@ $('add').addEventListener('submit', e => {
   if (!text || !col) return;
   const data = $('when-every').checked
     ? { text, repeat: wd(sel), date: null, done: [], created: Date.now() }
-    : { text, repeat: null, date: sel, done: [], created: Date.now() };
+    : $('when-daily').checked
+      ? { text, repeat: 'daily', date: null, start: sel, until: null, done: [], created: Date.now() }
+      : { text, repeat: null, date: sel, done: [], created: Date.now() };
   const r = doc(col);
   tasks.set(r.id, data);
   $('new-text').value = '';
