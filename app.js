@@ -263,20 +263,31 @@ function renderUp() {
 
 function render() { renderDays(); renderHead(); renderList(); renderUp(); }
 
-// ---------- the Every / Only buttons keep one size, whatever the day ----------
+// ---------- the add bar's buttons keep one size, whatever the day AND whatever the language ----------
+// Measures the longest label over English, Spanish and Korean, so switching language never resizes them.
 function sizeSeg() {
-  const spans = [$('every-l'), $('once-l')];
-  const cs = getComputedStyle(spans[0]);
   const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  let max = 0;
-  for (const w of (t.wdPlain || t.wd)) max = Math.max(max, ctx.measureText(t.every(w)).width);
+  const fontOf = el => { const cs = getComputedStyle(el); return `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; };
+  const widest = (el, texts) => { ctx.font = fontOf(el); return Math.max(...texts.map(s => ctx.measureText(s).width)); };
   const y = new Date().getFullYear();
-  for (let m = 0; m < 12; m++) for (const day of [1, 9, 10, 25, 28, 30]) {
-    max = Math.max(max, ctx.measureText(t.only(shortDate(ymd(new Date(y, m, day))))).width);
+  const dates = [];
+  for (let m = 0; m < 12; m++) for (const day of [1, 9, 10, 25, 28, 30]) dates.push(new Date(y, m, day));
+  const every = [], only = [], daily = [], add = [];
+  for (const v of Object.values(L)) {
+    for (const w of (v.wdPlain || v.wd)) every.push(v.every(w));
+    for (const d of dates) only.push(v.only(d.toLocaleDateString(v.loc, { month: 'short', day: 'numeric' }).replace(/\.$/, '')));
+    daily.push(v.daily);
+    add.push(v.add);
   }
-  for (const s of spans) s.style.minWidth = Math.ceil(max + 2) + 'px';
+  // Every and Only share one width; Daily is short in every language, so it gets its own
+  const both = Math.ceil(Math.max(widest($('every-l'), every), widest($('once-l'), only)) + 2) + 'px';
+  $('every-l').style.minWidth = both;
+  $('once-l').style.minWidth = both;
+  $('daily-l').style.minWidth = Math.ceil(widest($('daily-l'), daily) + 2) + 'px';
+  const go = $('add').querySelector('.go'), gs = getComputedStyle(go);
+  go.style.minWidth = Math.ceil(widest(go, add) + parseFloat(gs.paddingLeft) + parseFloat(gs.paddingRight) + 2) + 'px';
 }
+addEventListener('resize', () => { clearTimeout(sizeSeg.t); sizeSeg.t = setTimeout(sizeSeg, 150); });   // phone ↔ wide screen use different font sizes
 
 // ---------- language ----------
 function applyLang() {
