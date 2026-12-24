@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc }
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, runTransaction }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 // This config is not a secret: the database rules decide who can read and write.
@@ -34,6 +34,101 @@ const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); retu
 const wd = s => parse(s).getDay();
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---------- end-to-end encryption ----------
+// Every task is locked (AES-GCM) on the device before it is saved, so the database only ever holds
+// scrambled text. The lock's key (the "data key") is random. It is saved in the database only wrapped
+// (locked) twice: once with a key made from the person's Haru password, once with their recovery key.
+// The password and the recovery key never leave the device, and are never stored anywhere.
+// Each device keeps the unwrapped data key in IndexedDB as a non-extractable key: the page can use it,
+// but can't read it out.
+const te = new TextEncoder(), td = new TextDecoder();
+const AES = { name: 'AES-GCM', length: 256 };
+const PBKDF2_ITER = 600000;   // makes each password guess slow
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const cat = (a, b) => { const u = new Uint8Array(a.length + b.length); u.set(a); u.set(b, a.length); return u; };
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+async function pwKey(pw, salt, iterations) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, AES, false, ['wrapKey', 'unwrapKey']);
+}
+async function rkKey(bytes, salt) {
+  const base = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode('haru-recovery') }, base, AES, false, ['wrapKey', 'unwrapKey']);
+}
+async function wrapDk(dk, kek, uid) {
+  const iv = rand(12);
+  const ct = await crypto.subtle.wrapKey('raw', dk, kek, { name: 'AES-GCM', iv, additionalData: te.encode(uid) });
+  return b64(cat(iv, new Uint8Array(ct)));
+}
+// Fails (throws) when the password or recovery key is wrong: AES-GCM checks that the lock opened correctly
+async function unwrapDk(s, kek, uid, extractable) {
+  const u = unb64(s);
+  return crypto.subtle.unwrapKey('raw', u.subarray(12), kek, { name: 'AES-GCM', iv: u.subarray(0, 12), additionalData: te.encode(uid) },
+    AES, extractable, ['encrypt', 'decrypt']);
+}
+const localKey = async dkx => crypto.subtle.importKey('raw', await crypto.subtle.exportKey('raw', dkx), AES, false, ['encrypt', 'decrypt']);
+
+// A task ↔ its locked form "1.<base64>". The task's id is bound in, so locked tasks can't be swapped around.
+async function lockTask(k, id, key) {
+  const iv = rand(12);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(id) }, key, te.encode(JSON.stringify(k)));
+  return '1.' + b64(cat(iv, new Uint8Array(ct)));
+}
+async function openTask(e, id, key) {
+  if (!e.startsWith('1.')) throw new Error('unknown format');
+  const u = unb64(e.slice(2));
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12), additionalData: te.encode(id) }, key, u.subarray(12));
+  return JSON.parse(td.decode(pt));
+}
+
+// Recovery key: 16 random bytes written as 26 letters/digits in groups of 4 (no I, L, O, U, so it's easy to copy by hand)
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function rkEncode(u8) {
+  let out = '', val = 0, bits = 0;
+  for (const b of u8) {
+    val = (val << 8) | b; bits += 8;
+    while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; }
+    val &= (1 << bits) - 1;
+  }
+  if (bits) out += B32[(val << (5 - bits)) & 31];
+  return out.match(/.{1,4}/g).join('-');
+}
+function rkDecode(s) {
+  s = s.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (s.length !== 26) return null;
+  const out = []; let val = 0, bits = 0;
+  for (const c of s) {
+    const i = B32.indexOf(c);
+    if (i < 0) return null;
+    val = (val << 5) | i; bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; val &= (1 << bits) - 1; }
+  }
+  return new Uint8Array(out.slice(0, 16));
+}
+
+// This device's copy of the data key (IndexedDB can hold a CryptoKey without exposing its bytes)
+const keyStore = (() => {
+  let dbp;
+  const open = () => dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open('haru-keys', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('keys');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const tx = db.transaction('keys', mode), q = fn(tx.objectStore('keys'));
+    tx.oncomplete = () => res(q.result);
+    tx.onerror = () => rej(tx.error);
+  }));
+  return {
+    get: uid => run('readonly', s => s.get('dk:' + uid)),
+    set: (uid, key) => run('readwrite', s => s.put(key, 'dk:' + uid)),
+    del: uid => run('readwrite', s => s.delete('dk:' + uid)),
+  };
+})();
 
 // ---------- languages: English, Spanish (Argentina), Korean ----------
 const usFlag = (() => {
@@ -80,9 +175,21 @@ const L = {
     finished: 'Finished',
     failed: 'Couldn’t save that change. Check your connection and try again.',
     deleted: t => 'Deleted “' + t + '”',
-    synced: 'Synced: the same list on all your devices.',
+    synced: 'Synced and encrypted: only you can read this list.',
     offline: 'Offline: showing the copy on this device. Changes sync when you’re back online.',
-    denied: 'This Google account can’t open this list. Sign out and use your own account.',
+    denied: 'This Google account isn’t invited to Haru yet. Ask the person who runs Haru to add it, or sign out and use another account.',
+    lockSetupTitle: 'Lock your list',
+    lockSetupText: 'Choose a Haru password. Your tasks are locked with it on your own device before they’re saved, so nobody else can read them, not even the person who runs Haru. You type it once on each device.',
+    pw: 'Haru password', pw2: 'Type it again', pwShort: 'Use at least 8 characters.', pwMismatch: 'The two passwords are different.', next: 'Continue',
+    rkTitle: 'Your recovery key',
+    rkText: 'Save this key somewhere safe: a notes app, a photo or a piece of paper. If you forget your Haru password, it’s the only way back into your list. Nobody can reset it for you.',
+    copy: 'Copy', copied: 'Copied', rkSaved: 'I saved my recovery key', openList: 'Open my list',
+    unlockTitle: 'Unlock your list', unlockText: 'Enter your Haru password to open your list on this device.',
+    unlock: 'Unlock', wrongPw: 'Wrong password. Try again.', forgot: 'Forgot it? Use your recovery key',
+    recoverTitle: 'Use your recovery key', recoverText: 'Enter your recovery key and choose a new Haru password.',
+    rk: 'Recovery key', newPw: 'New Haru password', recover: 'Unlock and save the new password',
+    wrongRk: 'That recovery key doesn’t fit. Check it and try again.', backToPw: 'Back to password',
+    working: 'Unlocking…', needOnline: 'Connect to the internet and try again.', signedAs: e => 'Signed in as ' + e,
     loadFail: 'Your list can’t be loaded right now. Try again later.',
     signinFail: c => 'Sign-in didn’t work (' + c + '). Try again.',
     done: 'Done', edit: 'Edit', del: 'Delete', editTask: 'Edit task',
@@ -109,9 +216,21 @@ const L = {
     finished: 'Terminado',
     failed: 'No se pudo guardar el cambio. Revisar la conexión e intentar de nuevo.',
     deleted: t => 'Borrada: “' + t + '”',
-    synced: 'Sincronizado: la misma lista en todos los dispositivos.',
+    synced: 'Sincronizado y cifrado: solo tú puedes leer esta lista.',
     offline: 'Sin conexión: se muestra la copia de este dispositivo. Los cambios se sincronizan al volver a conectarse.',
-    denied: 'Esta cuenta de Google no puede abrir esta lista. Cerrar sesión y usar la cuenta propia.',
+    denied: 'Esta cuenta de Google todavía no tiene invitación a Haru. Pedir a quien administra Haru que la agregue, o cerrar sesión y usar otra cuenta.',
+    lockSetupTitle: 'Proteger la lista',
+    lockSetupText: 'Elegir una contraseña de Haru. Las tareas se cifran con ella en el propio dispositivo antes de guardarse, así nadie más puede leerlas, ni siquiera quien administra Haru. Se escribe una sola vez en cada dispositivo.',
+    pw: 'Contraseña de Haru', pw2: 'Repetir la contraseña', pwShort: 'Usar al menos 8 caracteres.', pwMismatch: 'Las dos contraseñas no coinciden.', next: 'Continuar',
+    rkTitle: 'Clave de recuperación',
+    rkText: 'Guardar esta clave en un lugar seguro: una app de notas, una foto o un papel. Si se olvida la contraseña de Haru, es la única forma de volver a la lista. Nadie puede restablecerla.',
+    copy: 'Copiar', copied: 'Copiada', rkSaved: 'Ya guardé la clave de recuperación', openList: 'Abrir mi lista',
+    unlockTitle: 'Desbloquear la lista', unlockText: 'Escribir la contraseña de Haru para abrir la lista en este dispositivo.',
+    unlock: 'Desbloquear', wrongPw: 'Contraseña incorrecta. Intentar de nuevo.', forgot: '¿Contraseña olvidada? Usar la clave de recuperación',
+    recoverTitle: 'Usar la clave de recuperación', recoverText: 'Escribir la clave de recuperación y elegir una nueva contraseña de Haru.',
+    rk: 'Clave de recuperación', newPw: 'Nueva contraseña de Haru', recover: 'Desbloquear y guardar la nueva contraseña',
+    wrongRk: 'La clave de recuperación no coincide. Revisarla e intentar de nuevo.', backToPw: 'Volver a la contraseña',
+    working: 'Desbloqueando…', needOnline: 'Conectarse a internet e intentar de nuevo.', signedAs: e => 'Sesión iniciada como ' + e,
     loadFail: 'No se puede cargar la lista ahora. Intentar más tarde.',
     signinFail: c => 'No se pudo iniciar sesión (' + c + '). Intentar de nuevo.',
     done: 'Hecha', edit: 'Editar', del: 'Borrar', editTask: 'Editar tarea',
@@ -139,9 +258,21 @@ const L = {
     finished: '완료',
     failed: '변경 사항을 저장하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
     deleted: t => '“' + t + '” 삭제됨',
-    synced: '동기화됨: 모든 기기에서 같은 목록이에요.',
+    synced: '동기화·암호화됨: 이 목록은 나만 읽을 수 있어요.',
     offline: '오프라인: 이 기기에 저장된 목록을 보여 줘요. 다시 연결되면 동기화돼요.',
-    denied: '이 Google 계정으로는 이 목록을 열 수 없어요. 로그아웃하고 본인 계정을 사용하세요.',
+    denied: '이 Google 계정은 아직 Haru에 초대되지 않았어요. Haru 운영자에게 추가해 달라고 하거나, 로그아웃하고 다른 계정을 사용하세요.',
+    lockSetupTitle: '목록 잠그기',
+    lockSetupText: 'Haru 비밀번호를 정해 주세요. 할 일은 저장되기 전에 내 기기에서 이 비밀번호로 잠겨서, Haru 운영자를 포함해 아무도 읽을 수 없어요. 기기마다 한 번만 입력하면 돼요.',
+    pw: 'Haru 비밀번호', pw2: '한 번 더 입력', pwShort: '8자 이상으로 정해 주세요.', pwMismatch: '두 비밀번호가 달라요.', next: '다음',
+    rkTitle: '복구 키',
+    rkText: '이 키를 메모 앱, 사진, 종이 등 안전한 곳에 보관하세요. Haru 비밀번호를 잊었을 때 목록을 되찾는 유일한 방법이에요. 아무도 대신 재설정해 줄 수 없어요.',
+    copy: '복사', copied: '복사됨', rkSaved: '복구 키를 보관했어요', openList: '내 목록 열기',
+    unlockTitle: '목록 잠금 해제', unlockText: '이 기기에서 목록을 열려면 Haru 비밀번호를 입력하세요.',
+    unlock: '잠금 해제', wrongPw: '비밀번호가 맞지 않아요. 다시 입력해 주세요.', forgot: '비밀번호를 잊으셨나요? 복구 키 사용하기',
+    recoverTitle: '복구 키 사용하기', recoverText: '복구 키를 입력하고 새 Haru 비밀번호를 정해 주세요.',
+    rk: '복구 키', newPw: '새 Haru 비밀번호', recover: '잠금 해제하고 새 비밀번호 저장',
+    wrongRk: '복구 키가 맞지 않아요. 확인하고 다시 입력해 주세요.', backToPw: '비밀번호로 돌아가기',
+    working: '여는 중…', needOnline: '인터넷에 연결한 뒤 다시 시도해 주세요.', signedAs: e => '로그인 계정: ' + e,
     loadFail: '지금은 목록을 불러올 수 없어요. 나중에 다시 시도해 주세요.',
     signinFail: c => '로그인하지 못했어요 (' + c + '). 다시 시도해 주세요.',
     done: '완료', edit: '수정', del: '삭제', editTask: '할 일 수정',
@@ -166,6 +297,12 @@ let sel = today;
 let tasks = new Map();
 let loaded = false;
 let col = null, unsub = null;
+let dk = null;              // this person's data key (unlocked on this device)
+let pending = new Map();    // id → { k: task or null (deleted), e: its locked form once ready }: local changes not yet seen back
+let opened = new Map();     // id → [locked form, task]: so unchanged tasks aren't unlocked again on every update
+let phase = 'signin';       // signin | wait | lock | list
+let waitKey = '';           // message on the lock screen's waiting line (e.g. not invited)
+let lockUser = null;        // the signed-in Google account
 let editing = null;
 let drag = null;   // the task being dragged to a new place
 let statusKey = '';
@@ -302,7 +439,12 @@ function applyLang() {
   $('ws-sun-l').textContent = t.wd[0];
   $('ws-mon-l').textContent = t.wd[1];
   if (statusKey) status(statusKey);
-  if (!col) { $('title').textContent = 'Haru'; $('sum').textContent = auth.currentUser ? t.loading : t.tagline; }
+  if (!col) {
+    $('title').textContent = 'Haru';
+    $('sum').textContent = phase === 'wait' && !waitKey ? t.loading : t.tagline;
+    $('lk-wait').textContent = waitKey ? t[waitKey] : t.loading;
+    $('lk-who').textContent = lockUser?.email ? t.signedAs(lockUser.email) : '';
+  }
   else render();
   sizeSeg();
 }
@@ -361,8 +503,30 @@ $('cal-today').addEventListener('click', () => { sel = today; openCal(false); re
 document.addEventListener('click', e => { if (!$('cal').hidden && !e.target.closest('.calbox')) openCal(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cal').hidden) { openCal(false); $('cal-btn').focus(); } });
 
+// ---------- saving: every change is locked on the device first ----------
+// Writes go out in the order they were made (each needs a moment to be locked first).
+let writeQ = Promise.resolve();
+function put(id, k) {
+  const c = col, key = dk, p = { k };
+  pending.set(id, p);
+  writeQ = writeQ.then(async () => {
+    if (col !== c) return;
+    try {
+      p.e = await lockTask(k, id, key);
+      setDoc(doc(c, id), { e: p.e }).catch(err => { if (pending.get(id) === p) pending.delete(id); failed(err); });
+    } catch (err) { if (pending.get(id) === p) pending.delete(id); failed(err); }
+  });
+}
+function del(id) {
+  const c = col, p = { k: null };
+  pending.set(id, p);
+  writeQ = writeQ.then(() => {
+    if (col !== c) return;
+    deleteDoc(doc(c, id)).catch(err => { if (pending.get(id) === p) pending.delete(id); failed(err); });
+  });
+}
+
 // ---------- actions ----------
-const ref = id => doc(col, id);
 
 $('list').addEventListener('change', e => {
   if (!e.target.classList.contains('ck') || !col) return;
@@ -375,7 +539,7 @@ $('list').addEventListener('change', e => {
   if (k.date) patch.doneAt = e.target.checked ? today : null;
   tasks.set(id, { ...k, ...patch });
   render();
-  updateDoc(ref(id), patch).catch(failed);
+  put(id, tasks.get(id));
 });
 
 function remove(id) {
@@ -383,10 +547,10 @@ function remove(id) {
   if (!k || !col) return;
   tasks.delete(id);
   render();
-  deleteDoc(ref(id)).catch(failed);
+  del(id);
   toast(t.deleted(k.text.slice(0, 40) + (k.text.length > 40 ? '…' : '')), () => {
     tasks.set(id, k); render();
-    setDoc(ref(id), { ...k }).catch(failed);
+    put(id, k);
   });
 }
 
@@ -406,7 +570,7 @@ function startEdit(li) {
     const v = inp.value.trim();
     if (save && v && v !== k.text) {
       tasks.set(id, { ...tasks.get(id), text: v });
-      updateDoc(ref(id), { text: v }).catch(failed);
+      put(id, tasks.get(id));
     }
     render();
   };
@@ -427,7 +591,7 @@ function saveOrder(li) {
   const order = prev && next ? (key(prev) + key(next)) / 2 : prev ? key(prev) + 1000 : next ? key(next) - 1000 : sortKey(k);
   if (order === sortKey(k)) return;
   tasks.set(id, { ...k, order });
-  updateDoc(ref(id), { order }).catch(failed);
+  put(id, tasks.get(id));
 }
 const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
 
@@ -513,7 +677,7 @@ $('list').addEventListener('click', e => {
   const setUntil = until => {
     tasks.set(id, { ...tasks.get(id), until });
     render();
-    updateDoc(ref(id), { until }).catch(failed);
+    put(id, tasks.get(id));
     $('list').querySelector(`li[data-id="${CSS.escape(id)}"] .tag.daily`)?.focus();
   };
   if (before === sel) { setUntil(null); return; }
@@ -555,11 +719,11 @@ $('add').addEventListener('submit', e => {
     : $('when-daily').checked
       ? { text, repeat: 'daily', date: null, start: sel, until: null, done: [], created: Date.now() }
       : { text, repeat: null, date: sel, done: [], created: Date.now() };
-  const r = doc(col);
-  tasks.set(r.id, data);
+  const id = doc(col).id;   // a new random id
+  tasks.set(id, data);
   $('new-text').value = '';
   render();
-  setDoc(r, data).catch(failed);
+  put(id, data);
 });
 
 let toastTimer, undoFn;
@@ -586,30 +750,209 @@ $('google').addEventListener('click', async () => {
   }
 });
 getRedirectResult(auth).catch(() => {});
-$('signout').addEventListener('click', () => signOut(auth));
+// Signing out also makes this device forget the key: next time the Haru password is needed again
+const leave = async () => {
+  const u = auth.currentUser;
+  if (u) { try { await keyStore.del(u.uid); } catch {} }
+  signOut(auth);
+};
+$('signout').addEventListener('click', leave);
+$('lock-out').addEventListener('click', leave);
 
-onAuthStateChanged(auth, user => {
-  if (unsub) { unsub(); unsub = null; }
-  tasks = new Map(); loaded = false; col = null;
-  if (!user) {
-    $('app').hidden = true; $('signin').hidden = false;
-    $('title').textContent = 'Haru'; $('sum').textContent = t.tagline;
+// ---------- the lock screen: set up a Haru password, or unlock on a new device ----------
+// The "vault" (users/{uid}) holds only: a random salt, and the data key wrapped by the password and by the recovery key.
+const vaultRef = uid => doc(fs, 'users', uid);
+let vault = null, setupPw = null, setupRk = null;
+function showLock(form, msgKey) {
+  phase = form === 'wait' ? 'wait' : 'lock';
+  waitKey = msgKey || '';
+  $('signin').hidden = true; $('app').hidden = true; $('lock').hidden = false;
+  for (const f of ['setup', 'rk', 'unlock', 'recover']) $('lk-' + f).hidden = f !== form;
+  $('lk-wait').hidden = form !== 'wait';
+  $('lk-wait').textContent = msgKey ? t[msgKey] : t.loading;
+  $('lk-who').textContent = lockUser?.email ? t.signedAs(lockUser.email) : '';
+  for (const el of document.querySelectorAll('#lock .lkmsg')) el.textContent = '';
+  for (const el of document.querySelectorAll('.vh-user')) el.value = lockUser?.email || '';
+  $('title').textContent = 'Haru'; $('sum').textContent = form === 'wait' && !msgKey ? t.loading : t.tagline;
+  $('lk-' + form)?.querySelector('input:not(.vh-user)')?.focus();
+}
+const lockMsg = (form, key) => { $('lk-' + form).querySelector('.lkmsg').textContent = key ? t[key] : ''; };
+const busy = (form, on) => { for (const el of $('lk-' + form).elements) el.disabled = on; };
+const checkPw = (form, a, b) => {
+  if (a.length < 8) { lockMsg(form, 'pwShort'); return false; }
+  if (a !== b) { lockMsg(form, 'pwMismatch'); return false; }
+  return true;
+};
+const remember = async (uid, key) => { try { await keyStore.set(uid, key); } catch {} };   // private windows may refuse: then ask again next time
+
+// 1) First time: choose a password → see the recovery key → "Open my list" saves the vault
+$('lk-setup').addEventListener('submit', e => {
+  e.preventDefault();
+  const a = $('sp1').value.trim(), b = $('sp2').value.trim();
+  if (!checkPw('setup', a, b)) return;
+  setupPw = a;
+  setupRk = rand(16);
+  $('rk-code').textContent = rkEncode(setupRk);
+  $('rk-ok').checked = false; $('rk-go').disabled = true;
+  $('rk-copy').textContent = t.copy;
+  showLock('rk');
+  $('rk-copy').focus();
+});
+$('rk-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('rk-code').textContent); $('rk-copy').textContent = t.copied; } catch {}
+});
+$('rk-ok').addEventListener('change', e => { $('rk-go').disabled = !e.target.checked; });
+$('lk-rk').addEventListener('submit', async e => {
+  e.preventDefault();
+  const user = lockUser;
+  if (!user || !setupPw || !$('rk-ok').checked) return;
+  busy('rk', true); lockMsg('rk', 'working');
+  try {
+    const salt = rand(16);
+    const dkx = await crypto.subtle.generateKey(AES, true, ['encrypt', 'decrypt']);
+    const v = {
+      v: 1, salt: b64(salt), iter: PBKDF2_ITER,
+      pw: await wrapDk(dkx, await pwKey(setupPw, salt, PBKDF2_ITER), user.uid),
+      rk: await wrapDk(dkx, await rkKey(setupRk, salt), user.uid),
+    };
+    // Only one device may create the vault: if another one just did, unlock with that one instead
+    await runTransaction(fs, async tx => {
+      const s = await tx.get(vaultRef(user.uid));
+      if (s.exists()) throw Object.assign(new Error('exists'), { code: 'exists' });
+      tx.set(vaultRef(user.uid), v);
+    });
+    const key = await localKey(dkx);
+    setupPw = setupRk = null;
+    await remember(user.uid, key);
+    if (lockUser === user) openList(user, key);
+  } catch (err) {
+    busy('rk', false);
+    if (err.code === 'exists') { vault = (await getDoc(vaultRef(user.uid))).data(); showLock('unlock'); return; }
+    lockMsg('rk', err.code === 'permission-denied' ? 'denied' : 'needOnline');
+  }
+});
+
+// 2) A new device: type the Haru password
+$('lk-unlock').addEventListener('submit', async e => {
+  e.preventDefault();
+  const user = lockUser, pw = $('up1').value.trim();
+  if (!user || !vault || !pw) return;
+  busy('unlock', true); lockMsg('unlock', 'working');
+  let key;
+  try {
+    key = await unwrapDk(vault.pw, await pwKey(pw, unb64(vault.salt), vault.iter), user.uid, false);
+  } catch {
+    busy('unlock', false); lockMsg('unlock', 'wrongPw');
+    $('up1').select();
     return;
   }
-  $('signin').hidden = true; $('app').hidden = false;
+  await remember(user.uid, key);
+  busy('unlock', false);
+  if (lockUser === user) openList(user, key);
+});
+
+// 3) Forgot the password: the recovery key opens the list and sets a new password
+$('to-recover').addEventListener('click', () => showLock('recover'));
+$('to-unlock').addEventListener('click', () => showLock('unlock'));
+$('lk-recover').addEventListener('submit', async e => {
+  e.preventDefault();
+  const user = lockUser;
+  if (!user || !vault) return;
+  const bytes = rkDecode($('rk-in').value);
+  if (!bytes) { lockMsg('recover', 'wrongRk'); return; }
+  const a = $('rp1').value.trim(), b = $('rp2').value.trim();
+  if (!checkPw('recover', a, b)) return;
+  busy('recover', true); lockMsg('recover', 'working');
+  const salt = unb64(vault.salt);
+  let dkx;
+  try { dkx = await unwrapDk(vault.rk, await rkKey(bytes, salt), user.uid, true); }
+  catch { busy('recover', false); lockMsg('recover', 'wrongRk'); return; }
+  try {
+    const pw = await wrapDk(dkx, await pwKey(a, salt, vault.iter), user.uid);
+    updateDoc(vaultRef(user.uid), { pw }).catch(failed);   // saved when online; this device is unlocked already
+    const key = await localKey(dkx);
+    await remember(user.uid, key);
+    busy('recover', false);
+    if (lockUser === user) openList(user, key);
+  } catch { busy('recover', false); lockMsg('recover', 'needOnline'); }
+});
+
+// ---------- open the list: listen to the locked tasks and unlock them on the device ----------
+function openList(user, key) {
+  dk = key; phase = 'list';
+  $('lock').hidden = true; $('signin').hidden = true; $('app').hidden = false;
   for (const el of $('add').elements) el.disabled = true;
   status('loading');
   col = collection(fs, 'users', user.uid, 'tasks');
   render();
   sizeSeg();
-  unsub = onSnapshot(col, { includeMetadataChanges: true }, snap => {
-    tasks = new Map(snap.docs.map(d => [d.id, { ...d.data() }]));
+  const c = col, migrated = new Set();
+  let seq = 0;
+  unsub = onSnapshot(col, { includeMetadataChanges: true }, async snap => {
+    const mine = ++seq;
+    const next = new Map(), seen = new Map(), cache = new Map();
+    await Promise.all(snap.docs.map(async d => {
+      const x = d.data();
+      if (typeof x.e === 'string') {
+        seen.set(d.id, x.e);
+        const hit = opened.get(d.id);
+        try {
+          const k = hit && hit[0] === x.e ? hit[1] : await openTask(x.e, d.id, key);
+          cache.set(d.id, [x.e, k]); next.set(d.id, k);
+        } catch {}   // can't be unlocked with this key: leave it out
+      } else if (typeof x.text === 'string') {
+        // A task saved before encryption existed: show it, and lock it now
+        next.set(d.id, x);
+        if (!migrated.has(d.id)) { migrated.add(d.id); put(d.id, x); }
+      }
+    }));
+    if (mine !== seq || col !== c) return;   // a newer update already arrived
+    opened = cache;
+    // Local changes still on their way keep showing until the database has them
+    for (const [id, p] of pending) {
+      const done = p.k === null ? !seen.has(id) : p.e && seen.get(id) === p.e;
+      if (done) pending.delete(id);
+      else if (p.k === null) next.delete(id);
+      else next.set(id, p.k);
+    }
+    tasks = next;
     if (!loaded) { loaded = true; for (const el of $('add').elements) el.disabled = false; }
     status(snap.metadata.fromCache ? 'offline' : 'synced');
     render();
   }, err => {
     status(err.code === 'permission-denied' ? 'denied' : 'loadFail');
   });
+}
+
+let authSeq = 0;
+onAuthStateChanged(auth, async user => {
+  const mine = ++authSeq;
+  if (unsub) { unsub(); unsub = null; }
+  tasks = new Map(); loaded = false; col = null; dk = null;
+  pending = new Map(); opened = new Map(); vault = null; setupPw = setupRk = null;
+  lockUser = user;
+  for (const f of ['sp1', 'sp2', 'up1', 'rk-in', 'rp1', 'rp2']) $(f).value = '';
+  if (!user) {
+    phase = 'signin';
+    $('app').hidden = true; $('lock').hidden = true; $('signin').hidden = false;
+    $('title').textContent = 'Haru'; $('sum').textContent = t.tagline;
+    return;
+  }
+  // This device already unlocked it before: open straight away (works offline too)
+  let key = null;
+  try { key = await keyStore.get(user.uid); } catch {}
+  if (mine !== authSeq) return;
+  if (key) { openList(user, key); return; }
+  showLock('wait');
+  try {
+    const s = await getDoc(vaultRef(user.uid));
+    if (mine !== authSeq) return;
+    vault = s.exists() ? s.data() : null;
+    showLock(vault ? 'unlock' : 'setup');
+  } catch (err) {
+    if (mine !== authSeq) return;
+    showLock('wait', err.code === 'permission-denied' ? 'denied' : 'needOnline');
+  }
 });
 
 applyLang();

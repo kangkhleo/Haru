@@ -64,6 +64,27 @@ h2,h3{font-family:Spectral,'Noto Serif KR',Georgia,serif!important}
 #signin{padding-top:32px;padding-bottom:48px}
 #signin p{font-size:17px;max-width:32em}
 #signin-msg{color:var(--red)}
+/* lock screen: Haru password + recovery key (end-to-end encryption) */
+#lock{padding-top:28px;padding-bottom:48px;word-break:keep-all;overflow-wrap:anywhere}
+#lock form,#lk-wait{max-width:480px}
+#lock h2{margin:0 0 8px}
+#lock p{font-size:16px;margin:0 0 6px}
+#lk-wait{font-size:17px}
+.fld{display:block;margin:16px 0 0}
+.fld span{display:block;font-size:14px;font-weight:500;color:var(--grey);margin-bottom:6px}
+.fld input{width:100%;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+#rk-in{font-family:ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
+.rkbox{display:flex;gap:12px;align-items:center;margin:16px 0;padding:14px 14px 14px 18px;background:var(--card);border:2px dashed var(--yellow);border-radius:12px}
+#rk-code{flex:1;font:600 19px/1.5 ui-monospace,Consolas,'Courier New',monospace;letter-spacing:.05em;word-break:normal;overflow-wrap:normal;-webkit-user-select:all;user-select:all}
+#rk-copy{flex:none;min-height:40px;padding:0 14px;border:1px solid var(--blue);border-radius:10px;background:none;color:var(--blue);font:500 15px Inter,sans-serif;cursor:pointer}
+.chk{display:flex;gap:10px;align-items:center;margin:8px 0 0;cursor:pointer;font-weight:500}
+.chk input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--blue)}
+.lkmsg{color:var(--red);min-height:1.55em;margin:10px 0!important}
+#lock .go{width:100%;max-width:480px}
+#lock .go:disabled{opacity:.5;cursor:not-allowed}
+.linkbtn{display:inline-block;margin-top:12px;padding:8px 0;border:0;background:none;color:var(--blue);font:500 15px Inter,sans-serif;text-decoration:underline;cursor:pointer;text-align:start}
+#lk-who{font-size:14px!important;color:var(--grey);margin-top:28px!important}
+.vh-user{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);border:0;padding:0}
 #app{display:grid;gap:40px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:1000px){#app{grid-template-columns:minmax(0,760px) 260px;justify-content:start}}
 
@@ -129,7 +150,7 @@ button.tag.ended:hover{color:var(--ink)}
 #empty{color:var(--grey);margin:18px 0}
 
 /* add form */
-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 16px;padding:14px;background:var(--soft);border-radius:14px}
+#add{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 16px;padding:14px;background:var(--soft);border-radius:14px}
 #new-text{flex:1 1 100%;height:46px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .seg label{position:relative;display:flex;align-items:center;min-height:46px;padding:0 14px;font-size:15px;cursor:pointer;white-space:nowrap}
@@ -200,6 +221,54 @@ h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:40px 0 10px}
   <p data-i18n="signinText">Your daily list, the same on your phone and your PC. Sign in to open it.</p>
   <button id="google" class="go" type="button" data-i18n="google">Sign in with Google</button>
   <p id="signin-msg" role="alert"></p>
+</section>
+
+<section id="lock" class="wrap" hidden>
+  <p id="lk-wait" role="status">Loading…</p>
+
+  <form id="lk-setup" autocomplete="on" hidden>
+    <h2 data-i18n="lockSetupTitle">Lock your list</h2>
+    <p data-i18n="lockSetupText"></p>
+    <input class="vh-user" type="email" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <label class="fld"><span data-i18n="pw">Haru password</span><input id="sp1" type="password" autocomplete="new-password" maxlength="200"></label>
+    <label class="fld"><span data-i18n="pw2">Type it again</span><input id="sp2" type="password" autocomplete="new-password" maxlength="200"></label>
+    <p class="lkmsg" role="alert"></p>
+    <button class="go" type="submit" data-i18n="next">Continue</button>
+  </form>
+
+  <form id="lk-rk" hidden>
+    <h2 data-i18n="rkTitle">Your recovery key</h2>
+    <p data-i18n="rkText"></p>
+    <div class="rkbox"><code id="rk-code"></code><button id="rk-copy" type="button" data-i18n="copy">Copy</button></div>
+    <label class="chk"><input id="rk-ok" type="checkbox"><span data-i18n="rkSaved">I saved my recovery key</span></label>
+    <p class="lkmsg" role="alert"></p>
+    <button id="rk-go" class="go" type="submit" disabled data-i18n="openList">Open my list</button>
+  </form>
+
+  <form id="lk-unlock" autocomplete="on" hidden>
+    <h2 data-i18n="unlockTitle">Unlock your list</h2>
+    <p data-i18n="unlockText"></p>
+    <input class="vh-user" type="email" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <label class="fld"><span data-i18n="pw">Haru password</span><input id="up1" type="password" autocomplete="current-password" maxlength="200"></label>
+    <p class="lkmsg" role="alert"></p>
+    <button class="go" type="submit" data-i18n="unlock">Unlock</button>
+    <button id="to-recover" class="linkbtn" type="button" data-i18n="forgot">Forgot it? Use your recovery key</button>
+  </form>
+
+  <form id="lk-recover" autocomplete="on" hidden>
+    <h2 data-i18n="recoverTitle">Use your recovery key</h2>
+    <p data-i18n="recoverText"></p>
+    <label class="fld"><span data-i18n="rk">Recovery key</span><input id="rk-in" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60"></label>
+    <input class="vh-user" type="email" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <label class="fld"><span data-i18n="newPw">New Haru password</span><input id="rp1" type="password" autocomplete="new-password" maxlength="200"></label>
+    <label class="fld"><span data-i18n="pw2">Type it again</span><input id="rp2" type="password" autocomplete="new-password" maxlength="200"></label>
+    <p class="lkmsg" role="alert"></p>
+    <button class="go" type="submit" data-i18n="recover">Unlock and save the new password</button>
+    <button id="to-unlock" class="linkbtn" type="button" data-i18n="backToPw">Back to password</button>
+  </form>
+
+  <p id="lk-who"></p>
+  <button id="lock-out" class="linkbtn" type="button" data-i18n="signout">Sign out</button>
 </section>
 
 <div id="app" class="wrap" hidden>
